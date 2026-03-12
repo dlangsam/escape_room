@@ -1,6 +1,6 @@
 class TimeSlotsController < ApplicationController
   def index
-    time_slots = TimeSlot.includes(:room, :booking)
+    time_slots = TimeSlot.includes(:room, :booking).where("start_time > ?", Time.current)
 
     if params[:date].present?
       date = Date.parse(params[:date])
@@ -24,6 +24,10 @@ class TimeSlotsController < ApplicationController
   def hold
     time_slot = TimeSlot.lock.find(params[:id])
     email = require_email
+
+    if time_slot.start_time <= Time.current
+      return render json: { error: "Cannot hold a time slot in the past" }, status: :unprocessable_entity
+    end
 
     if time_slot.available?
       time_slot.booking&.destroy if time_slot.booking&.expired? || time_slot.booking&.released?
