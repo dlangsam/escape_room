@@ -1,0 +1,93 @@
+class TimeSlotsController < ApplicationController
+  def index
+    time_slots = TimeSlot.includes(:room, :booking).all.select(&:available?)
+
+    render json: time_slots.map { |ts|
+      {
+        id: ts.id,
+        room: ts.room.name,
+        start_time: ts.start_time,
+        end_time: ts.end_time
+      }
+    }
+  end
+
+  def hold
+    time_slot = TimeSlot.lock.find(params[:id])
+    email = require_email
+
+    if time_slot.available?
+      time_slot.booking&.destroy if time_slot.booking&.expired? || time_slot.booking&.released?
+
+      booking = time_slot.create_booking!(
+        email: email,
+        status: "held",
+        held_at: Time.current
+      )
+
+      render json: booking_json(booking), status: :created
+    else
+      render json: { error: "This time slot is already held or booked" }, status: :conflict
+    end
+  end
+
+  def confirm
+    time_slot = TimeSlot.find(params[:id])
+    booking = time_slot.booking
+    email = require_email
+
+    if booking.nil?
+      return render json: { error: "No booking found for this time slot" }, status: :not_found
+    end
+
+    if booking.email != email.downcase.strip
+      return render json: { error: "Email does not match the booking" }, status: :forbidden
+    end
+
+    booking.confirm!
+    render json: booking_json(booking)
+  rescue ActiveRecord::RecordInvalid
+    render json: { error: "Booking cannot be confirmed (it may have expired or been released)" }, status: :conflict
+  end
+
+  def release
+    time_slot = TimeSlot.find(params[:id])
+    booking = time_slot.booking
+    email = require_email
+
+    if booking.nil?
+      return render json: { error: "No booking found for this time slot" }, status: :not_found
+    end
+
+    if booking.email != email.downcase.strip
+      return render json: { error: "Email does not match the booking" }, status: :forbidden
+    end
+
+    booking.release!
+    render json: booking_json(booking)
+  rescue ActiveRecord::RecordInvalid
+    render json: { error: "Booking cannot be released (it may have already expired or been released)" }, status: :conflict
+  end
+
+  private
+
+  def require_email
+    email = params[:email]
+    if email.blank?
+      render json: { error: "Email is required" }, status: :unprocessable_entity
+      return nil
+    end
+    email
+  end
+
+  def booking_json(booking)
+    {
+      id: booking.id,
+      time_slot_id: booking.time_slot_id,
+      email: booking.email,
+      status: booking.status,
+      held_at: booking.held_at,
+      confirmed_at: booking.confirmed_at
+    }
+  end
+end
