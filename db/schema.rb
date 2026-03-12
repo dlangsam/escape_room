@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_03_12_194108) do
+ActiveRecord::Schema[8.1].define(version: 2026_03_12_212726) do
   create_table "bookings", force: :cascade do |t|
     t.datetime "confirmed_at"
     t.datetime "created_at", null: false
@@ -22,6 +22,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_03_12_194108) do
     t.index ["email"], name: "index_bookings_on_email"
     t.index ["status"], name: "index_bookings_on_status"
     t.index ["time_slot_id"], name: "index_bookings_on_time_slot_id"
+    t.index ["time_slot_id"], name: "index_bookings_one_active_per_slot", unique: true, where: "status IN ('held', 'confirmed')"
   end
 
   create_table "rooms", force: :cascade do |t|

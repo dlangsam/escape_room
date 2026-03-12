@@ -1,13 +1,23 @@
 class TimeSlot < ApplicationRecord
   belongs_to :room
-  has_many :bookings, dependent: :destroy
+  has_many :bookings
 
   validates :start_time, :end_time, presence: true
   validate :end_time_after_start_time
   validate :no_overlapping_slots
 
+  scope :available, -> {
+    left_joins(:bookings)
+      .where(<<~SQL, Booking::HOLD_DURATION.ago)
+        bookings.id IS NULL
+        OR bookings.status IN ('released', 'expired')
+        OR (bookings.status = 'held' AND bookings.held_at < ?)
+      SQL
+      .distinct
+  }
+
   def active_booking
-    bookings.find_by(status: %w[held confirmed])
+    bookings.where(status: %w[held confirmed]).order(created_at: :desc).first
   end
 
   def available?

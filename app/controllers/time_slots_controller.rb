@@ -1,13 +1,11 @@
 class TimeSlotsController < ApplicationController
   def index
-    time_slots = TimeSlot.includes(:room, :bookings).where("start_time > ?", Time.current)
+    time_slots = TimeSlot.includes(:room).available.where("start_time > ?", Time.current)
 
     if params[:date].present?
       date = Date.parse(params[:date])
       time_slots = time_slots.where(start_time: date.beginning_of_day..date.end_of_day)
     end
-
-    time_slots = time_slots.select(&:available?)
 
     render json: time_slots.map { |ts|
       {
@@ -53,39 +51,47 @@ class TimeSlotsController < ApplicationController
   end
 
   def confirm
-    time_slot = TimeSlot.find(params[:id])
-    booking = time_slot.active_booking
     email = require_email
+    return unless email
 
-    if booking.nil?
-      return render json: { error: "No booking found for this time slot" }, status: :not_found
+    ActiveRecord::Base.transaction do
+      time_slot = TimeSlot.lock.find(params[:id])
+      booking = time_slot.active_booking
+
+      if booking.nil?
+        return render json: { error: "No booking found for this time slot" }, status: :not_found
+      end
+
+      if booking.email != email.downcase.strip
+        return render json: { error: "Email does not match the booking" }, status: :forbidden
+      end
+
+      booking.confirm!
+      render json: booking_json(booking)
     end
-
-    if booking.email != email.downcase.strip
-      return render json: { error: "Email does not match the booking" }, status: :forbidden
-    end
-
-    booking.confirm!
-    render json: booking_json(booking)
   rescue ActiveRecord::RecordInvalid
     render json: { error: "Booking cannot be confirmed (it may have expired or been released)" }, status: :conflict
   end
 
   def release
-    time_slot = TimeSlot.find(params[:id])
-    booking = time_slot.active_booking
     email = require_email
+    return unless email
 
-    if booking.nil?
-      return render json: { error: "No booking found for this time slot" }, status: :not_found
+    ActiveRecord::Base.transaction do
+      time_slot = TimeSlot.lock.find(params[:id])
+      booking = time_slot.active_booking
+
+      if booking.nil?
+        return render json: { error: "No booking found for this time slot" }, status: :not_found
+      end
+
+      if booking.email != email.downcase.strip
+        return render json: { error: "Email does not match the booking" }, status: :forbidden
+      end
+
+      booking.release!
+      render json: booking_json(booking)
     end
-
-    if booking.email != email.downcase.strip
-      return render json: { error: "Email does not match the booking" }, status: :forbidden
-    end
-
-    booking.release!
-    render json: booking_json(booking)
   rescue ActiveRecord::RecordInvalid
     render json: { error: "Booking cannot be released (it may have already expired or been released)" }, status: :conflict
   end

@@ -10,7 +10,10 @@ class BookingsController < ApplicationController
       .where(email: email.downcase.strip)
       .where(status: %w[held confirmed])
 
-    render json: bookings.map { |b|
+    render json: bookings.filter_map { |b|
+      # Skip lazily-expired holds
+      next if b.expired?
+
       {
         id: b.id,
         time_slot_id: b.time_slot_id,
@@ -18,7 +21,7 @@ class BookingsController < ApplicationController
         start_time: b.time_slot.start_time,
         end_time: b.time_slot.end_time,
         email: b.email,
-        status: b.expired? ? "expired" : b.status,
+        status: b.status,
         held_at: b.held_at,
         confirmed_at: b.confirmed_at
       }

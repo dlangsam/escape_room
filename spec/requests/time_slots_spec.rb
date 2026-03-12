@@ -102,6 +102,41 @@ RSpec.describe "TimeSlots API", type: :request do
     end
   end
 
+  describe "time slot overlap validation" do
+    it "prevents creating overlapping time slots in the same room" do
+      TimeSlot.create!(
+        room: room,
+        start_time: 2.days.from_now.change(hour: 14),
+        end_time: 2.days.from_now.change(hour: 15)
+      )
+
+      overlapping = TimeSlot.new(
+        room: room,
+        start_time: 2.days.from_now.change(hour: 14, min: 30),
+        end_time: 2.days.from_now.change(hour: 15, min: 30)
+      )
+
+      expect(overlapping).not_to be_valid
+      expect(overlapping.errors[:base]).to include("overlaps with an existing time slot in this room")
+    end
+
+    it "allows non-overlapping time slots in the same room" do
+      TimeSlot.create!(
+        room: room,
+        start_time: 2.days.from_now.change(hour: 14),
+        end_time: 2.days.from_now.change(hour: 15)
+      )
+
+      adjacent = TimeSlot.new(
+        room: room,
+        start_time: 2.days.from_now.change(hour: 15),
+        end_time: 2.days.from_now.change(hour: 16)
+      )
+
+      expect(adjacent).to be_valid
+    end
+  end
+
   describe "authorization by email" do
     it "rejects confirm/release with wrong email" do
       post hold_time_slot_path(time_slot), params: { email: email }
