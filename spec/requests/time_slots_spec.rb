@@ -54,6 +54,26 @@ RSpec.describe "TimeSlots API", type: :request do
       post hold_time_slot_path(time_slot), params: { email: "other@example.com" }
       expect(response).to have_http_status(:conflict)
     end
+
+    it "only creates one booking when two holds race on the same slot" do
+      # NOTE: This test verifies the sequential behavior. True concurrent race
+      # conditions (two requests arriving at the exact same millisecond) are
+      # guarded by the database-level row lock inside a transaction in the
+      # controller. Reliably testing that would require a multi-threaded test
+      # against PostgreSQL, since SQLite serializes all writes.
+
+      # First hold succeeds
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+
+      # Second hold from different user on same slot fails
+      post hold_time_slot_path(time_slot), params: { email: "other@example.com" }
+      expect(response).to have_http_status(:conflict)
+
+      # Only one booking exists
+      expect(Booking.where(time_slot: time_slot).count).to eq(1)
+      expect(Booking.where(time_slot: time_slot).first.email).to eq(email)
+    end
   end
 
   describe "expiration" do

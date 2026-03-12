@@ -22,14 +22,22 @@ class TimeSlotsController < ApplicationController
   end
 
   def hold
-    time_slot = TimeSlot.lock.find(params[:id])
     email = require_email
+    return unless email
 
-    if time_slot.start_time <= Time.current
-      return render json: { error: "Cannot hold a time slot in the past" }, status: :unprocessable_entity
-    end
+    booking = nil
 
-    if time_slot.available?
+    ActiveRecord::Base.transaction do
+      time_slot = TimeSlot.lock.find(params[:id])
+
+      if time_slot.start_time <= Time.current
+        return render json: { error: "Cannot hold a time slot in the past" }, status: :unprocessable_entity
+      end
+
+      unless time_slot.available?
+        return render json: { error: "This time slot is already held or booked" }, status: :conflict
+      end
+
       time_slot.booking&.destroy if time_slot.booking&.expired? || time_slot.booking&.released?
 
       booking = time_slot.create_booking!(
@@ -37,11 +45,9 @@ class TimeSlotsController < ApplicationController
         status: "held",
         held_at: Time.current
       )
-
-      render json: booking_json(booking), status: :created
-    else
-      render json: { error: "This time slot is already held or booked" }, status: :conflict
     end
+
+    render json: booking_json(booking), status: :created
   end
 
   def confirm
