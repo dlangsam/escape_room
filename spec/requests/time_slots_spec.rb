@@ -1,0 +1,97 @@
+require "rails_helper"
+
+RSpec.describe "TimeSlots API", type: :request do
+  let(:room) { Room.create!(name: "The Haunted Mansion") }
+  let(:time_slot) do
+    TimeSlot.create!(
+      room: room,
+      start_time: 1.day.from_now.change(hour: 10),
+      end_time: 1.day.from_now.change(hour: 11)
+    )
+  end
+  let(:email) { "player@example.com" }
+
+  describe "hold → confirm flow" do
+    it "holds a slot and then confirms it" do
+      # Hold
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+      body = JSON.parse(response.body)
+      expect(body["status"]).to eq("held")
+      expect(body["email"]).to eq(email)
+
+      # Confirm
+      post confirm_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:ok)
+      body = JSON.parse(response.body)
+      expect(body["status"]).to eq("confirmed")
+      expect(body["confirmed_at"]).to be_present
+    end
+  end
+
+  describe "hold → release flow" do
+    it "holds a slot and then releases it, allowing another user to hold" do
+      # First user holds
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+
+      # First user releases
+      post release_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body)["status"]).to eq("released")
+
+      # Second user can now hold
+      post hold_time_slot_path(time_slot), params: { email: "other@example.com" }
+      expect(response).to have_http_status(:created)
+    end
+  end
+
+  describe "concurrent hold prevention" do
+    it "rejects a second hold on an already-held slot" do
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+
+      post hold_time_slot_path(time_slot), params: { email: "other@example.com" }
+      expect(response).to have_http_status(:conflict)
+    end
+  end
+
+  describe "expiration" do
+    it "allows a new hold after the previous hold expires" do
+      # Hold the slot
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+
+      # Simulate expiration by backdating held_at
+      Booking.last.update_column(:held_at, 6.minutes.ago)
+
+      # Another user can now hold
+      post hold_time_slot_path(time_slot), params: { email: "other@example.com" }
+      expect(response).to have_http_status(:created)
+    end
+
+    it "rejects confirmation of an expired hold" do
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+
+      # Simulate expiration
+      Booking.last.update_column(:held_at, 6.minutes.ago)
+
+      post confirm_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:conflict)
+    end
+  end
+
+  describe "authorization by email" do
+    it "rejects confirm/release with wrong email" do
+      post hold_time_slot_path(time_slot), params: { email: email }
+      expect(response).to have_http_status(:created)
+
+      post confirm_time_slot_path(time_slot), params: { email: "wrong@example.com" }
+      expect(response).to have_http_status(:forbidden)
+
+      post release_time_slot_path(time_slot), params: { email: "wrong@example.com" }
+      expect(response).to have_http_status(:forbidden)
+    end
+  end
+end

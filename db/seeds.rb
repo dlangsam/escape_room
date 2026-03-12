@@ -1,9 +1,26 @@
-# This file should ensure the existence of records required to run the application in every environment (production,
-# development, test). The code here should be idempotent so that it can be executed at any point in every environment.
-# The data can then be loaded with the bin/rails db:seed command (or created alongside the database with db:setup).
-#
-# Example:
-#
-#   ["Action", "Comedy", "Drama", "Horror"].each do |genre_name|
-#     MovieGenre.find_or_create_by!(name: genre_name)
-#   end
+rooms = [
+  Room.find_or_create_by!(name: "The Haunted Mansion"),
+  Room.find_or_create_by!(name: "Prison Break"),
+  Room.find_or_create_by!(name: "The Mad Scientist's Lab")
+]
+
+# Create slots for the next 7 days, 10am-8pm, 1-hour slots
+base_date = Date.tomorrow
+
+rooms.each do |room|
+  7.times do |day_offset|
+    date = base_date + day_offset.days
+    (10..19).each do |hour|
+      start_time = date.in_time_zone.change(hour: hour)
+      end_time = start_time + 1.hour
+
+      TimeSlot.find_or_create_by!(
+        room: room,
+        start_time: start_time,
+        end_time: end_time
+      )
+    end
+  end
+end
+
+puts "Seeded #{Room.count} rooms and #{TimeSlot.count} time slots."
