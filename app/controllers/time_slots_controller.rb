@@ -1,6 +1,6 @@
 class TimeSlotsController < ApplicationController
   def index
-    time_slots = TimeSlot.includes(:room, :booking).where("start_time > ?", Time.current)
+    time_slots = TimeSlot.includes(:room, :bookings).where("start_time > ?", Time.current)
 
     if params[:date].present?
       date = Date.parse(params[:date])
@@ -38,9 +38,11 @@ class TimeSlotsController < ApplicationController
         return render json: { error: "This time slot is already held or booked" }, status: :conflict
       end
 
-      time_slot.booking&.destroy if time_slot.booking&.expired? || time_slot.booking&.released?
+      # Expire any stale hold instead of destroying it
+      active = time_slot.active_booking
+      active.update!(status: "expired") if active&.expired?
 
-      booking = time_slot.create_booking!(
+      booking = time_slot.bookings.create!(
         email: email,
         status: "held",
         held_at: Time.current
@@ -52,7 +54,7 @@ class TimeSlotsController < ApplicationController
 
   def confirm
     time_slot = TimeSlot.find(params[:id])
-    booking = time_slot.booking
+    booking = time_slot.active_booking
     email = require_email
 
     if booking.nil?
@@ -71,7 +73,7 @@ class TimeSlotsController < ApplicationController
 
   def release
     time_slot = TimeSlot.find(params[:id])
-    booking = time_slot.booking
+    booking = time_slot.active_booking
     email = require_email
 
     if booking.nil?
