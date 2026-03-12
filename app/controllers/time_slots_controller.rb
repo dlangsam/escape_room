@@ -1,6 +1,13 @@
 class TimeSlotsController < ApplicationController
   def index
-    time_slots = TimeSlot.includes(:room, :booking).all.select(&:available?)
+    time_slots = TimeSlot.includes(:room, :booking)
+
+    if params[:date].present?
+      date = Date.parse(params[:date])
+      time_slots = time_slots.where(start_time: date.beginning_of_day..date.end_of_day)
+    end
+
+    time_slots = time_slots.select(&:available?)
 
     render json: time_slots.map { |ts|
       {
@@ -10,6 +17,8 @@ class TimeSlotsController < ApplicationController
         end_time: ts.end_time
       }
     }
+  rescue Date::Error
+    render json: { error: "Invalid date format. Use YYYY-MM-DD." }, status: :bad_request
   end
 
   def hold
